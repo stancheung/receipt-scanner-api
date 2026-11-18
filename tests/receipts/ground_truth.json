@@ -1,0 +1,514 @@
+{
+ "convention": "'subtotal' is the merchandise amount the receipt settles on: the printed 小计/subtotal when present, otherwise the pre-discount/pre-tax merchandise total (the convention the project plan uses for the Zara receipt). 'total' is the final amount paid. Values are strings with 2 decimals.",
+ "generator": "tools/make_corpus.py",
+ "seed": 20261008,
+ "images": {
+  "synthetic/supermarket_01.png": {
+   "shop_name": "华润万家 深圳福田店",
+   "subtotal": "35.20",
+   "subtotal_label_present": true,
+   "items_total": "35.20",
+   "total": "30.40",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "noise"
+   ],
+   "synthetic": true
+  },
+  "synthetic/supermarket_02.png": {
+   "shop_name": "永辉超市 龙华九方店",
+   "subtotal": "69.20",
+   "subtotal_label_present": true,
+   "items_total": "69.20",
+   "total": "68.18",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "noise"
+   ],
+   "synthetic": true
+  },
+  "synthetic/supermarket_03.png": {
+   "shop_name": "沃尔玛 山姆会员店",
+   "subtotal": "71.20",
+   "subtotal_label_present": true,
+   "items_total": "71.20",
+   "total": "68.89",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "blur"
+   ],
+   "synthetic": true
+  },
+  "synthetic/restaurant_01.png": {
+   "shop_name": "海底捞火锅",
+   "subtotal": "154.00",
+   "subtotal_label_present": true,
+   "items_total": "154.00",
+   "total": "164.12",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "dim"
+   ],
+   "synthetic": true
+  },
+  "synthetic/restaurant_02.png": {
+   "shop_name": "蔡澜港式点心",
+   "subtotal": "124.00",
+   "subtotal_label_present": true,
+   "items_total": "124.00",
+   "total": "130.88",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "low_contrast"
+   ],
+   "synthetic": true
+  },
+  "synthetic/restaurant_03.png": {
+   "shop_name": "西贝莜面村",
+   "subtotal": "116.00",
+   "subtotal_label_present": true,
+   "items_total": "116.00",
+   "total": "126.91",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [],
+   "synthetic": true
+  },
+  "synthetic/clothing_01.png": {
+   "shop_name": "ZARA",
+   "subtotal": "85.20",
+   "subtotal_label_present": false,
+   "items_total": "85.20",
+   "total": "85.20",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [],
+   "synthetic": true
+  },
+  "synthetic/clothing_02.png": {
+   "shop_name": "UNIQLO 优衣库",
+   "subtotal": "284.20",
+   "subtotal_label_present": false,
+   "items_total": "284.20",
+   "total": "284.20",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "perspective"
+   ],
+   "synthetic": true
+  },
+  "synthetic/clothing_03.png": {
+   "shop_name": "H&M",
+   "subtotal": "284.00",
+   "subtotal_label_present": false,
+   "items_total": "284.00",
+   "total": "284.00",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "rotate_small"
+   ],
+   "synthetic": true
+  },
+  "synthetic/cafe_01.png": {
+   "shop_name": "星巴克 STARBUCKS",
+   "subtotal": "51.00",
+   "subtotal_label_present": true,
+   "items_total": "51.00",
+   "total": "52.44",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "blur"
+   ],
+   "synthetic": true
+  },
+  "synthetic/cafe_02.png": {
+   "shop_name": "瑞幸咖啡 luckin coffee",
+   "subtotal": "180.00",
+   "subtotal_label_present": true,
+   "items_total": "180.00",
+   "total": "183.03",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "rotate_small"
+   ],
+   "synthetic": true
+  },
+  "synthetic/convenience_01.png": {
+   "shop_name": "7-ELEVEN 便利店",
+   "subtotal": "25.50",
+   "subtotal_label_present": false,
+   "items_total": "25.50",
+   "total": "25.50",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "noise"
+   ],
+   "synthetic": true
+  },
+  "synthetic/convenience_02.png": {
+   "shop_name": "全家 FamilyMart",
+   "subtotal": "18.50",
+   "subtotal_label_present": false,
+   "items_total": "18.50",
+   "total": "18.50",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "shadow"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_01.png": {
+   "shop_name": "华润万家 深圳福田店",
+   "subtotal": "85.10",
+   "subtotal_label_present": false,
+   "items_total": "85.10",
+   "total": "81.04",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "noise"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_02.png": {
+   "shop_name": "沃尔玛 山姆会员店",
+   "subtotal": "162.00",
+   "subtotal_label_present": true,
+   "items_total": "162.00",
+   "total": "162.00",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "blur"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_03.png": {
+   "shop_name": "华润万家 深圳福田店",
+   "subtotal": "96.00",
+   "subtotal_label_present": true,
+   "items_total": "96.00",
+   "total": "101.62",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "blur"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_04.png": {
+   "shop_name": "华润万家 深圳福田店",
+   "subtotal": "180.00",
+   "subtotal_label_present": true,
+   "items_total": "180.00",
+   "total": "184.09",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "shadow"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_05.png": {
+   "shop_name": "沃尔玛 山姆会员店",
+   "subtotal": "25.50",
+   "subtotal_label_present": true,
+   "items_total": "25.50",
+   "total": "21.40",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "rotate_small"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_06.png": {
+   "shop_name": "NIKE 耐克",
+   "subtotal": "284.20",
+   "subtotal_label_present": false,
+   "items_total": "284.20",
+   "total": "280.84",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "shadow"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_07.png": {
+   "shop_name": "MUJI 无印良品",
+   "subtotal": "284.20",
+   "subtotal_label_present": true,
+   "items_total": "284.20",
+   "total": "279.42",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "dim"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_08.png": {
+   "shop_name": "华润万家 深圳福田店",
+   "subtotal": "108.00",
+   "subtotal_label_present": true,
+   "items_total": "108.00",
+   "total": "117.53",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "dim"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_09.png": {
+   "shop_name": "永辉超市 龙华九方店",
+   "subtotal": "25.50",
+   "subtotal_label_present": true,
+   "items_total": "25.50",
+   "total": "25.50",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "blur"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_10.png": {
+   "shop_name": "沃尔玛 山姆会员店",
+   "subtotal": "180.00",
+   "subtotal_label_present": true,
+   "items_total": "180.00",
+   "total": "184.29",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [
+    "rotate_small"
+   ],
+   "synthetic": true
+  },
+  "synthetic/extra_11.png": {
+   "shop_name": "NIKE 耐克",
+   "subtotal": "85.20",
+   "subtotal_label_present": false,
+   "items_total": "85.20",
+   "total": "83.78",
+   "currency": "CNY",
+   "language": "zh",
+   "degradations": [],
+   "synthetic": true
+  },
+  "real/0.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "5.11",
+   "subtotal_label_present": true,
+   "total": "5.11",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "0.jpg"
+  },
+  "real/1.jpg": {
+   "shop_name": "Trader Joe's",
+   "subtotal": "38.68",
+   "subtotal_label_present": true,
+   "total": "38.68",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "1.jpg"
+  },
+  "real/2.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "46.44",
+   "subtotal_label_present": true,
+   "total": "49.90",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "2.jpg"
+  },
+  "real/3.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "139.44",
+   "subtotal_label_present": true,
+   "total": "144.02",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "3.jpg"
+  },
+  "real/4.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "6.94",
+   "subtotal_label_present": true,
+   "total": "7.43",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "4.jpg"
+  },
+  "real/5.jpg": {
+   "shop_name": "Whole Foods Market",
+   "subtotal": "28.28",
+   "subtotal_label_present": true,
+   "total": "28.28",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "5.jpg"
+  },
+  "real/6.jpg": {
+   "shop_name": "MOMI & TOY'S",
+   "subtotal": "175000",
+   "subtotal_label_present": true,
+   "total": "175000",
+   "currency": "IDR",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "6.jpg"
+  },
+  "real/7.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "21.74",
+   "subtotal_label_present": true,
+   "total": "23.19",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "7.jpg"
+  },
+  "real/8.jpg": {
+   "shop_name": "Costco",
+   "subtotal": "85.61",
+   "subtotal_label_present": true,
+   "total": "89.13",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "8.jpg"
+  },
+  "real/9.jpg": {
+   "shop_name": "WinCo Foods",
+   "subtotal": "121.92",
+   "subtotal_label_present": true,
+   "total": "121.92",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "9.jpg"
+  },
+  "real/10.jpg": {
+   "shop_name": "SPAR",
+   "subtotal": null,
+   "subtotal_label_present": false,
+   "total": "338.16",
+   "currency": "ZAR",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "10.jpg"
+  },
+  "real/11.jpg": {
+   "shop_name": "Whole Foods Market",
+   "subtotal": null,
+   "subtotal_label_present": false,
+   "total": "45.44",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "11.jpg"
+  },
+  "real/12.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "7.59",
+   "subtotal_label_present": true,
+   "total": "17.45",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "12.jpg"
+  },
+  "real/13.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "50.00",
+   "subtotal_label_present": true,
+   "total": "50.00",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "13.jpg"
+  },
+  "real/14.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "25.35",
+   "subtotal_label_present": true,
+   "total": "26.60",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "14.jpg"
+  },
+  "real/15.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "12.58",
+   "subtotal_label_present": true,
+   "total": "12.58",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "15.jpg"
+  },
+  "real/16.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "21.74",
+   "subtotal_label_present": true,
+   "total": "23.19",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "16.jpg"
+  },
+  "real/17.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "36.35",
+   "subtotal_label_present": true,
+   "total": "38.68",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "17.jpg"
+  },
+  "real/18.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "82.75",
+   "subtotal_label_present": true,
+   "total": "86.35",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "18.jpg"
+  },
+  "real/19.jpg": {
+   "shop_name": "Walmart",
+   "subtotal": "34.00",
+   "subtotal_label_present": true,
+   "total": "35.05",
+   "currency": "USD",
+   "language": "en",
+   "synthetic": false,
+   "source_image": "19.jpg"
+  }
+ },
+ "synthetic_only": false
+}

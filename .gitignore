@@ -1,0 +1,8 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+.env
+results/*.json
+.pytest_tmp/
+.pytest_cache/

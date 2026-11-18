@@ -1,0 +1,19 @@
+# receipt-ocr-api: the extraction pipeline as a standalone HTTP service.
+# Single OCR backend: RapidOCR on ONNX Runtime, CPU-only.  The bundled
+# PP-OCRv6 small det/rec models ship inside the rapidocr wheel (hash-checked
+# at first use; downloads only if a file is missing, so offline venvs keep
+# working).
+rapidocr==3.10.0
+onnxruntime==1.31.0    # the measured build on the reference host
+
+pillow>=11
+numpy>=2
+
+# HTTP service (receipt_extractor/api.py)
+fastapi>=0.115
+uvicorn>=0.32
+python-multipart>=0.0.18
+
+# tests (offline: fake engines, TestClient)
+pytest>=8
+httpx>=0.28            # FastAPI TestClient
