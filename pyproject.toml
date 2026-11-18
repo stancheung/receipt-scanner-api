@@ -1,0 +1,32 @@
+[project]
+name = "receipt-ocr-api"
+version = "0.1.0"
+description = "Receipt OCR as a standalone HTTP API: POST an image, get shop_name/subtotal/total. RapidOCR backend, CPU-only."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # Single OCR backend: RapidOCR on ONNX Runtime.  The bundled PP-OCRv6
+    # small det/rec models ship inside the rapidocr wheel (hash-checked at
+    # first use; downloads only if a file is missing, so offline venvs keep
+    # working).
+    "rapidocr==3.10.0",
+    "onnxruntime==1.31.0",    # the measured build on the reference host
+    "pillow>=11",
+    "numpy>=2",
+    # HTTP service (receipt_extractor/api.py)
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "python-multipart>=0.0.18",
+]
+
+[dependency-groups]
+# tests (offline: fake engines, TestClient)
+dev = [
+    "pytest>=8",
+    "httpx>=0.28",            # FastAPI TestClient
+]
+
+[tool.uv]
+# Not an installable package: receipt_extractor is imported from the checkout
+# root, uv only manages the environment (.venv) from uv.lock.
+package = false

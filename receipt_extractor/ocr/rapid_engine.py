@@ -7,9 +7,9 @@ library returns - everything downstream consumes the shared
 
 Backend notes:
 
-* Dependencies ``rapidocr`` + ``onnxruntime`` ship in ``requirements.txt``;
-  importing this module never imports them (lazy), so the package stays
-  importable for tests without the models.
+* Dependencies ``rapidocr`` + ``onnxruntime`` are managed by uv
+  (``pyproject.toml`` / ``uv.lock``); importing this module never imports them
+  (lazy), so the package stays importable for tests without the models.
 * Input images with a longest edge above ``max_side_edge`` (default 1200 px,
   measured on the benchmark project's corpora) are downscaled aspect-preserving
   before inference - never upscaled - and every bbox / polygon is mapped back

@@ -14,18 +14,24 @@ retry, LLM resolver, VLM fallback) is the same tested code.
 ## Run it
 
 ```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/Scripts/python.exe -r requirements.txt
-./run_api.sh                 # http://127.0.0.1:8020
-./run_api.sh --host 0.0.0.0  # reachable from the LAN/Tailscale
+uv sync                       # creates/aligns .venv from uv.lock
+./run_api.sh                  # http://127.0.0.1:8020
+./run_api.sh --host 0.0.0.0   # reachable from the LAN/Tailscale
 ./run_api.sh --port 9000
 ```
 
-(`run_api.bat` is the Windows equivalent.)  Port **8020** so it can run
+(`run_api.bat` is the Windows equivalent; both launch through
+`uv run --no-sync`, so starting the server never mutates the environment -
+`uv sync` is the only step that touches it.  Direct equivalent:
+`uv run python -m receipt_extractor.api`.)  Port **8020** so it can run
 beside `receipt-ocr-rapid` (8000) and `receipt-ocr-indra` (8010).  The engine
 is preloaded and warmed at startup; the first request does not pay the model
 load.  There is no authentication - the network is the access control, same
 as the sibling services.
+
+One host caveat: this machine's `PYTHONPATH` points at another virtualenv,
+and it would poison this venv's imports - the wrappers clear it; when calling
+`uv run` directly, clear it too (`env -u PYTHONPATH uv run ...`).
 
 ## Endpoints
 
@@ -99,7 +105,7 @@ same code in the indra repo).
 ## Tests
 
 ```bash
-env -u PYTHONPATH .venv/Scripts/python.exe -m pytest tests -q
+env -u PYTHONPATH uv run pytest tests -q
 ```
 
 Fully offline: fake engines and protocol doubles, never a model (same suite
@@ -108,7 +114,7 @@ as the indra repo minus the web/UI/outline/indra-specific files, plus
 `tests/receipts/` is the 24-image synthetic set, for `--eval` and calibration:
 
 ```bash
-env -u PYTHONPATH .venv/Scripts/python.exe -m receipt_extractor.main --eval tests/receipts --no-llm --report results/evaluation.json
+env -u PYTHONPATH uv run python -m receipt_extractor.main --eval tests/receipts --no-llm --report results/evaluation.json
 ```
 
 ## Adding a field
