@@ -42,7 +42,9 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.openapi.utils import get_openapi
 from PIL import Image, ImageDraw, UnidentifiedImageError
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 # starlette's UploadFile is what request.form() actually hands back; fastapi's
@@ -60,6 +62,199 @@ logger = logging.getLogger("receipt_extractor.api")
 DEFAULT_FIELDS = ("shop_name", "subtotal", "total")
 ALLOWED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+
+
+# ---------------------------------------------------------------------------
+# documented schemas (the response shapes are also what the handlers return)
+# ---------------------------------------------------------------------------
+
+class FieldValue(BaseModel):
+    """One extracted field, with the evidence needed to trust it."""
+
+    value: str | None = Field(
+        None,
+        description="The chosen value, normalised (money as plain decimals, e.g. "
+        "\"284.20\"). null when no candidate was found at all.",
+        examples=["284.20"],
+    )
+    confidence: float = Field(
+        ...,
+        description="0..1. Compare against the field's gate (shop_name 0.70, "
+        "subtotal/total 0.55): below the gate the pipeline is saying *uncertain*.",
+        examples=[0.842],
+    )
+    resolver: str = Field(
+        ...,
+        description="Which rung produced the answer: `heuristic` (OCR + arithmetic, "
+        "no model), `llm` (resolver picked a token id), `vlm` (vision fallback, "
+        "only if the answer was found in the OCR text), or `unresolved` (no candidate).",
+        examples=["heuristic"],
+    )
+
+
+class ExtractResponse(BaseModel):
+    image: str | None = Field(
+        None,
+        description="Filename echoed from the upload; null for a raw-body request.",
+        examples=["receipt.png"],
+    )
+    fields: dict[str, FieldValue] = Field(
+        ...,
+        description="One entry per requested field, in the order requested.",
+    )
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Human-readable notes from the pipeline: arithmetic support or its "
+        "absence, label mismatches, skipped escalation rungs, rejected values.",
+    )
+    timings_ms: dict[str, float] = Field(
+        default_factory=dict,
+        description="Per-stage wall time (image_load_ms, ocr_ms, line_grouping_ms, "
+        "markdown_ms, arithmetic_ms, candidate_extraction_ms, total_ms, plus llm_ms / "
+        "vlm_ms when those rungs ran).",
+    )
+    engine: str = Field(..., description="OCR backend that read the image.", examples=["rapidocr_onnx"])
+
+
+class HealthResponse(BaseModel):
+    status: str = Field(..., examples=["ok"])
+    engine: str = Field(..., examples=["rapidocr_onnx"])
+    warm: bool = Field(
+        ...,
+        description="True once the OCR engine has been loaded and exercised. The "
+        "server warms itself at startup, so this is normally true.",
+    )
+    llm_enabled: bool = Field(..., description="Is the LLM resolver rung in rotation?")
+    vlm_enabled: bool = Field(..., description="Is the VLM fallback rung in rotation?")
+
+
+class ErrorResponse(BaseModel):
+    detail: str = Field(..., examples=["empty upload"])
+
+
+_EXTRACT_DESCRIPTION = """\
+Read a receipt image and return `shop_name`, `subtotal` and `total`.
+
+**Two request shapes are accepted:**
+
+1. `multipart/form-data` with an `image` **file** part (it needs a filename;
+   the optional `fields` form field narrows the extraction).
+2. The raw image bytes as the body (`Content-Type: image/*` or
+   `application/octet-stream`; use the `fields` query parameter instead).
+
+Extractions are serialised: a request that arrives while another is running
+gets `409`. Uploads are capped at 20 MB.
+"""
+
+
+def _install_openapi(app: FastAPI) -> None:
+    """Describe the dual-shape ``/extract`` body that FastAPI cannot infer.
+
+    The handler takes a raw ``Request`` because it accepts either multipart or
+    raw image bytes; FastAPI therefore generates *no* request body at all.
+    Patching the schema keeps ``/docs`` and code generators accurate without
+    changing runtime behaviour.
+    """
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=app.title,
+            version=app.version,
+            description=app.description,
+            routes=app.routes,
+        )
+        # ErrorResponse is only referenced from patched responses, so FastAPI
+        # has not emitted it; register it or every $ref above would dangle.
+        schema.setdefault("components", {}).setdefault("schemas", {})[
+            "ErrorResponse"
+        ] = ErrorResponse.model_json_schema()
+        extract = schema["paths"]["/extract"]["post"]
+        extract["summary"] = "Extract receipt fields from an image"
+        extract["description"] = _EXTRACT_DESCRIPTION
+        extract["operationId"] = "extractReceipt"
+        extract["parameters"] = [
+            {
+                "name": "fields",
+                "in": "query",
+                "required": False,
+                "description": "Raw-body requests only: comma/space separated subset of "
+                "`shop_name,subtotal,total` (default: all three). Lowercase.",
+                "schema": {
+                    "type": "string",
+                    "default": ",".join(DEFAULT_FIELDS),
+                    "examples": ["total", "subtotal,total"],
+                },
+            }
+        ]
+        extract["requestBody"] = {
+            "required": True,
+            "description": "The receipt image, as a multipart file part or as raw bytes.",
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["image"],
+                        "properties": {
+                            "image": {
+                                "type": "string",
+                                "format": "binary",
+                                "description": "The receipt image file "
+                                f"({', '.join(sorted(ALLOWED_SUFFIXES))}).",
+                            },
+                            "fields": {
+                                "type": "string",
+                                "description": "Comma/space separated subset of "
+                                "`shop_name,subtotal,total` (default: all three). Lowercase.",
+                            },
+                        },
+                    }
+                },
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+                "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+                "image/webp": {"schema": {"type": "string", "format": "binary"}},
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+        extract["responses"] = {
+            "200": {
+                "description": "The extracted fields",
+                "content": {
+                    "application/json": {"schema": {"$ref": "#/components/schemas/ExtractResponse"}}
+                },
+            },
+            "400": {
+                "description": "Bad request: empty upload, unsupported image type or "
+                "field, unreadable image.",
+                "content": {
+                    "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+                },
+            },
+            "409": {
+                "description": "Another extraction is already running (the engine is "
+                "CPU-bound and serialised). Retry shortly.",
+                "content": {
+                    "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+                },
+            },
+            "413": {
+                "description": "Image exceeds 20 MB.",
+                "content": {
+                    "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+                },
+            },
+            "500": {
+                "description": "Unexpected extraction failure (details in `detail`).",
+                "content": {
+                    "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+                },
+            },
+        }
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
 
 
 def _parse_fields(raw: str) -> tuple[str, ...]:
@@ -121,9 +316,16 @@ def create_app(pipeline: ReceiptPipeline | None = None) -> FastAPI:
             await run_in_threadpool(_warm_engine)
         yield
 
-    app = FastAPI(title="receipt-ocr-api", lifespan=lifespan)
+    app = FastAPI(
+        title="receipt-ocr-api",
+        version="0.1.0",
+        description="Receipt OCR as an HTTP service: POST an image, get "
+        "shop_name / subtotal / total back. RapidOCR on ONNX Runtime, CPU-only.",
+        lifespan=lifespan,
+    )
+    _install_openapi(app)
 
-    @app.get("/health")
+    @app.get("/health", response_model=HealthResponse)
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
@@ -133,7 +335,7 @@ def create_app(pipeline: ReceiptPipeline | None = None) -> FastAPI:
             "vlm_enabled": shared.config.vlm.enabled,
         }
 
-    @app.post("/extract")
+    @app.post("/extract", response_model=ExtractResponse)
     async def extract(request: Request) -> dict[str, Any]:
         content_type = (request.headers.get("content-type") or "").lower()
         if content_type.startswith("multipart/form-data"):
@@ -196,7 +398,15 @@ def create_app(pipeline: ReceiptPipeline | None = None) -> FastAPI:
                 "timings_ms": {k: round(v, 1) for k, v in result.timings.items()},
                 "engine": result.ocr.engine if result.ocr else shared.config.ocr.engine,
             }
-        except (UnidentifiedImageError, ValueError) as exc:
+        except UnidentifiedImageError as exc:
+            # the reason is the same for every unreadable file; the exception's
+            # str() carries the temp path, which a client has no use for
+            raise HTTPException(
+                status_code=400, detail=f"unreadable image: {exc.__class__.__name__}"
+            ) from exc
+        except (ValueError, OSError) as exc:
+            # OSError: truncated / corrupt image data that PIL only rejects while
+            # decoding (a 500 would blame the server for a client's bad upload)
             raise HTTPException(status_code=400, detail=f"unreadable image: {exc}") from exc
         except HTTPException:
             raise

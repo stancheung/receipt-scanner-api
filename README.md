@@ -35,6 +35,10 @@ and it would poison this venv's imports - the wrappers clear it; when calling
 
 ## Endpoints
 
+Full reference: **[API.md](API.md)** (request shapes, response schema, gates,
+every status code, client examples).  Interactive docs: `/docs`, `/redoc`,
+`/openapi.json` on the running server.
+
 | | |
 |---|---|
 | `GET /health` | liveness + configuration summary |
