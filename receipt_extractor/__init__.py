@@ -1,4 +1,4 @@
-"""receipt_extractor - OCR -> candidates -> small-LLM resolver pipeline (V1)."""
+"""receipt_extractor - traditional OCR (RapidOCR) -> candidates -> heuristics pipeline."""
 
 from .config import PipelineConfig, load_vocabulary
 from .pipeline import ExtractionResult, ReceiptPipeline

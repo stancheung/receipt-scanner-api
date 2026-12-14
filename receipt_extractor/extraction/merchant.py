@@ -87,7 +87,7 @@ def merge_multiline_merchant(candidates: list[MerchantCandidate], gap: int = 70)
     """Offer two-line brand blocks ("ZARA" / "深圳ZARA新怡景中心城店") as extra candidates.
 
     Chinese receipts very often print the brand on its own line followed by the
-    full store name; the pair is a useful extra candidate for the LLM/scorer.
+    full store name; the pair is a useful extra candidate for the scorer.
     """
     merged: list[MerchantCandidate] = []
     for first, second in zip(candidates, candidates[1:]):

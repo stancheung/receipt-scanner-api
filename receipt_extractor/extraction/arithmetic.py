@@ -157,7 +157,7 @@ def _single_item_relation(
     addends, so a receipt with a single item priced exactly at its total - a set
     meal, a coffee - could never produce arithmetic evidence, and its subtotal
     was stuck below the gate even when OCR read both lines perfectly (real
-    capture: item 54.00, ``項目總計`` 54.00, subtotal confidence 0.27 -> LLM).
+    capture: item 54.00, ``項目總計`` 54.00, subtotal stuck at confidence 0.27).
 
     This is not circular evidence: it needs a *different* token, on a
     *different* line, that is part of the item pool - i.e. two printed lines

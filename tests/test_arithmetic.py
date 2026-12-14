@@ -49,7 +49,7 @@ def test_a_single_item_equal_to_the_printed_total_is_evidence():
 
     Before this rule the addend pool required ``value < target`` and two addends,
     so a one-item receipt could never produce arithmetic evidence and its
-    subtotal stayed below the gate (confidence 0.27 -> LLM call).
+    subtotal stayed below the gate (confidence 0.27, reported as uncertain).
     """
     document = _document(
         [("1. 慢煮雞胸套餐", 500), ("54.0", 520), ("項目總計: 54.0", 640)]

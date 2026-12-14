@@ -103,24 +103,21 @@ class ConfidenceConfig:
     """Gate thresholds.
 
     ``accept`` -> trust the heuristic path and stop.
-    ``llm``    -> below this the heuristic result is uncertain, try the LLM.
-    anything still uncertain after the LLM -> VLM fallback (if enabled).
+    Anything below the gate is reported as *uncertain* (with the best
+    candidate, its confidence and the warnings) - there is no model rung to
+    escalate to.
     """
 
     accept: float = 0.90            # fallback acceptance gate
-    llm_trigger: float = 0.90       # fallback "ask the LLM" gate
-    vlm_trigger: float = 0.60
+    uncertainty_trigger: float = 0.90  # fallback uncertainty gate
     default_confidence: float = 0.5
     # Per-field gates, calibrated on the corpus (see results/README.md).
-    # A labelled-and-clean value clears its gate on its own; anything less goes
-    # to the resolver.  Measured on the 44-image corpus (24 synthetic + 20 real)
-    # under rapidocr_onnx: at 0.70 / 0.55 the pipeline answers 68.2 % of receipts
-    # with subtotal certainty at 96.7 % precision.  These are still rapid-era
-    # numbers - Indra tokenises and scores differently (see AGENTS.md "Known
-    # behaviour"), so re-calibrate before trusting coverage under indra_ocr.  An
-    # *exact* item-sum proof on a mismatched-labelled candidate (Zara: only 总计
-    # printed, items sum exactly) outweighs the semantics penalty - see
-    # score_money_candidate.
+    # A labelled-and-clean value clears its gate on its own; anything below is
+    # reported as uncertain.  Measured on the 44-image corpus (24 synthetic + 20
+    # real) under rapidocr_onnx: at 0.70 / 0.55 the pipeline answers 68.2 % of
+    # receipts with subtotal certainty at 96.7 % precision.  An *exact* item-sum
+    # proof on a mismatched-labelled candidate (Zara: only 总计 printed, items sum
+    # exactly) weighs above the semantics penalty - see score_money_candidate.
     accept_by_field: dict[str, float] = field(default_factory=lambda: {
         "shop_name": 0.70,
         "subtotal": 0.55,
@@ -128,7 +125,7 @@ class ConfidenceConfig:
     })
 
     def gate_for(self, field_name: str) -> float:
-        return self.accept_by_field.get(field_name, self.llm_trigger)
+        return self.accept_by_field.get(field_name, self.uncertainty_trigger)
 
 
 @dataclass
@@ -144,89 +141,13 @@ class ArithmeticConfig:
     # A one-item receipt (set meal, single coffee) can never satisfy min_item_sum,
     # and an item priced exactly at the total is excluded by the ``<`` pool filter.
     # Allowing that single addend - different token, different line, exact amount -
+    # resolution-assisted.  Allowing that single addend - different token, different line, exact amount -
     # is what lets ``item 54.00 / 項目總計 54.00`` prove the total locally instead
-    # of escalating to the LLM.  See arithmetic._single_item_relation.
+    # of staying uncertain.  See arithmetic._single_item_relation.
     single_item_support: bool = True
 
     def tolerance_for(self, value: float) -> float:
         return max(self.abs_tolerance, abs(value) * self.rel_tolerance)
-
-
-@dataclass
-class LLMConfig:
-    enabled: bool = True
-    base_url: str = "http://fedora:8731/v1"
-    model: str = "halogen-qwen3.8-flash-next"
-    api_key: str = "local"
-    timeout_s: float = 180.0
-    max_tokens: int = 1024
-    temperature: float = 0.0
-    use_json_schema: bool = True
-    max_lines: int = 120              # cap the structured prompt size
-    # Reasoning models on llama.cpp spend their whole token budget thinking;
-    # disabling it is the difference between ~2 s and several minutes per call.
-    disable_thinking: bool = True
-    # After this many consecutive failures/timeouts the resolver is taken out of
-    # the rotation for the rest of the session (circuit breaker) so a dead or
-    # overloaded server cannot stall every receipt.
-    max_consecutive_failures: int = 2
-
-    @classmethod
-    def from_env(cls) -> "LLMConfig":
-        return cls(
-            enabled=_env_flag("RECEIPT_LLM_ENABLED", True),
-            base_url=(_env("RECEIPT_LLM_BASE_URL", "http://fedora:8731/v1") or "").rstrip("/"),
-            model=_env("RECEIPT_LLM_MODEL", "halogen-qwen3.8-flash-next") or "",
-            api_key=_env("RECEIPT_LLM_API_KEY", "local") or "local",
-            timeout_s=_env_float("RECEIPT_LLM_TIMEOUT", 180.0),
-            max_tokens=int(_env_float("RECEIPT_LLM_MAX_TOKENS", 1024)),
-            use_json_schema=_env_flag("RECEIPT_LLM_JSON_SCHEMA", True),
-            disable_thinking=_env_flag("RECEIPT_LLM_DISABLE_THINKING", True),
-            max_consecutive_failures=int(_env_float("RECEIPT_LLM_MAX_FAILURES", 2)),
-        )
-
-
-@dataclass
-class VLMConfig:
-    """Final fallback: a vision-language OCR service.
-
-    ``style`` picks the wire protocol (``RECEIPT_VLM_STYLE``):
-
-    * ``xiaomi`` (default) - what ``fallback_vlm/glm_server.py`` also speaks:
-      ``GET /health``, ``POST /ocr`` multipart image -> {"json": {...}}.
-    * ``openai`` - any OpenAI-compatible chat endpoint with a vision model,
-      e.g. llama-server serving GLM-OCR directly (``base_url`` like
-      ``http://127.0.0.1:8732/v1``); the client builds its own extraction
-      prompt and parses the JSON out of the reply text.  Structured-output
-      support is optional (same json_schema -> json_object -> plain degrade).
-    """
-
-    enabled: bool = True
-    style: str = "xiaomi"
-    base_url: str = "http://127.0.0.1:8900"
-    endpoint: str = "/ocr"
-    timeout_s: float = 300.0
-    # openai style only:
-    model: str = "GLM-OCR"
-    api_key: str = "local"
-    max_tokens: int = 1024
-    temperature: float = 0.0
-    use_json_schema: bool = True
-
-    @classmethod
-    def from_env(cls) -> "VLMConfig":
-        return cls(
-            enabled=_env_flag("RECEIPT_VLM_ENABLED", True),
-            style=(_env("RECEIPT_VLM_STYLE", "xiaomi") or "xiaomi").strip().lower(),
-            base_url=(_env("RECEIPT_VLM_BASE_URL", "http://127.0.0.1:8900") or "").rstrip("/"),
-            endpoint=_env("RECEIPT_VLM_ENDPOINT", "/ocr") or "/ocr",
-            timeout_s=_env_float("RECEIPT_VLM_TIMEOUT", 300.0),
-            model=_env("RECEIPT_VLM_MODEL", "GLM-OCR") or "",
-            api_key=_env("RECEIPT_VLM_API_KEY", "local") or "local",
-            max_tokens=int(_env_float("RECEIPT_VLM_MAX_TOKENS", 1024)),
-            temperature=_env_float("RECEIPT_VLM_TEMPERATURE", 0.0),
-            use_json_schema=_env_flag("RECEIPT_VLM_JSON_SCHEMA", True),
-        )
 
 
 @dataclass
@@ -236,18 +157,15 @@ class PipelineConfig:
     candidates: CandidateConfig = field(default_factory=CandidateConfig)
     confidence: ConfidenceConfig = field(default_factory=ConfidenceConfig)
     arithmetic: ArithmeticConfig = field(default_factory=ArithmeticConfig)
-    llm: LLMConfig = field(default_factory=LLMConfig)
-    vlm: VLMConfig = field(default_factory=VLMConfig)
     vocabulary_path: Path = DEFAULT_VOCABULARY
     results_dir: Path = DEFAULT_RESULTS_DIR
     fields: tuple[str, ...] = ("shop_name", "subtotal")
-    # Total wall-clock budget per extraction (seconds).  Stages that cannot fit
-    # into the remaining time are skipped with a warning instead of stalling:
-    # the OCR itself always runs (there is no pipeline without it) but the LLM
-    # and VLM escalations get whatever time is left and give up beyond it.
+    # Total wall-clock budget per extraction (seconds).  The OCR itself always
+    # runs (there is no pipeline without it); the contrast retry only fires if
+    # it fits into the remaining time, and is otherwise skipped with a warning.
     time_budget_s: float = 10.0
     # Contrast retry: when a gate fails on a washed-out frame (faded thermal
-    # print), re-read the image once with CLAHE before spending an LLM call.
+    # print), re-read the image once with CLAHE.
     # The trigger is the engine-reported contrast (p98-p2 of the greyscale):
     # measured 51 on a faded receipt vs >= 69 on every clean image in the
     # corpus, so well-lit receipts never pay for it.  The retry wins only if it
@@ -261,8 +179,6 @@ class PipelineConfig:
         return cls(
             ocr=OCRConfig.from_env(),
             lines=LineConfig.from_env(),
-            llm=LLMConfig.from_env(),
-            vlm=VLMConfig.from_env(),
             vocabulary_path=Path(_env("RECEIPT_VOCABULARY", str(DEFAULT_VOCABULARY)) or DEFAULT_VOCABULARY),
             results_dir=Path(_env("RECEIPT_RESULTS_DIR", str(DEFAULT_RESULTS_DIR)) or DEFAULT_RESULTS_DIR),
             time_budget_s=_env_float("RECEIPT_TIME_BUDGET", 10.0),
