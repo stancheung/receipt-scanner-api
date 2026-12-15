@@ -93,9 +93,9 @@ curl -s -H "Content-Type: image/jpeg" --data-binary @receipt.jpg \
 | `fields` | object | One entry per **requested** field, in the requested order. Unknown names are rejected, never silently ignored. |
 | `fields.<name>.value` | string \| null | The chosen value. Money is normalised to plain decimals (`"284.20"`, no currency symbol or thousands separator). `null` when no candidate existed at all. |
 | `fields.<name>.confidence` | number | `0..1`. **Read this against the field's gate** — see below. |
-| `fields.<name>.resolver` | string | Which rung answered: `heuristic` \| `llm` \| `vlm` \| `unresolved`. |
-| `warnings` | string[] | Pipeline notes: arithmetic support (or its absence), label/semantics mismatches, skipped or failed escalation rungs, rejected values. Not errors — the request still succeeded. |
-| `timings_ms` | object | Per-stage wall time; `total_ms` is their sum. `llm_ms`/`vlm_ms` appear only when those rungs ran. |
+| `fields.<name>.resolver` | string | Which rung answered: `heuristic` \| `unresolved`. |
+| `warnings` | string[] | Pipeline notes: arithmetic support (or its absence), label/semantics mismatches, uncertain fields. Not errors — the request still succeeded. |
+| `timings_ms` | object | Per-stage wall time; `total_ms` is their sum. |
 | `engine` | string | OCR backend that read the image (`rapidocr_onnx`). |
 
 ### The confidence gates — how to read `value`
@@ -105,9 +105,9 @@ trusting it (same thresholds as the parent project, validated on its corpus):
 
 | Field | Gate | Above the gate | Below the gate |
 |---|---|---|---|
-| `shop_name` | **0.70** | answered locally, no model | uncertain |
-| `subtotal` | **0.55** | answered locally, no model | uncertain |
-| `total` | **0.55** | answered locally, no model | uncertain |
+| `shop_name` | **0.70** | answered locally | uncertain |
+| `subtotal` | **0.55** | answered locally | uncertain |
+| `total` | **0.55** | answered locally | uncertain |
 
 - **Above the gate** → the pipeline answered from OCR + arithmetic alone
   (`resolver: "heuristic"`), which is the fast path (~0.75 s).
@@ -127,9 +127,6 @@ trusting it (same thresholds as the parent project, validated on its corpus):
 
 - **No candidate at all** (a blank page, or OCR found nothing) → `value: null`,
   `confidence: 0.0`, `resolver: "unresolved"`, and usually no warning.
-- `resolver: "llm"` / `"vlm"` only appear if those rungs are enabled
-  (`RECEIPT_LLM_ENABLED` / `RECEIPT_VLM_ENABLED`); both are **off** in the
-  shipped `.env`, so a stock deployment answers `heuristic` or `unresolved`.
 
 ### Errors
 
@@ -183,8 +180,7 @@ Liveness and configuration summary. `200` means the process is answering; check
 warms itself at startup, so this is normally `true` within a few seconds).
 
 ```json
-{"status": "ok", "engine": "rapidocr_onnx", "warm": true,
- "llm_enabled": false, "vlm_enabled": false}
+{"status": "ok", "engine": "rapidocr_onnx", "warm": true}
 ```
 
 | Field | Type | Meaning |
@@ -192,8 +188,6 @@ warms itself at startup, so this is normally `true` within a few seconds).
 | `status` | string | Always `"ok"` when the process answers. |
 | `engine` | string | Configured OCR backend. |
 | `warm` | boolean | `false` until the model has been loaded and run once; the first request is slower while `false`. |
-| `llm_enabled` | boolean | Is the LLM resolver rung in rotation? |
-| `vlm_enabled` | boolean | Is the VLM fallback rung in rotation? |
 
 Any other path or method returns the FastAPI defaults (`404 Not Found`,
 `405 Method Not Allowed`) in the same `{"detail": ...}` shape.
@@ -252,12 +246,10 @@ Full list in `examples/env.sample`.
 
 | Variable | Default | Effect on the API |
 |---|---|---|
-| `RECEIPT_LLM_ENABLED` | `0` in this service | `1` puts the token-id resolver in rotation; uncertain fields may come back with `resolver: "llm"`. Needs a reachable `RECEIPT_LLM_BASE_URL`. |
-| `RECEIPT_VLM_ENABLED` | `0` in this service | `1` adds the vision fallback; answers survive only if they are found in the OCR text. |
-| `RECEIPT_TIME_BUDGET` | `10` | Seconds per extraction; escalation rungs are skipped (with a warning) once it is spent. |
+| `RECEIPT_TIME_BUDGET` | `10` | Seconds per extraction; the contrast retry is skipped (with a warning) once it is spent. |
 | `RECEIPT_RAPID_MAX_EDGE` | `1200` | Pre-scale cap; boxes are mapped back to original coordinates, so the schema does not change — only accuracy/speed. |
 | `RECEIPT_RAPID_INTRA_THREADS` | `6` | ONNX Runtime intra-op threads (the host's physical cores). |
-| `RECEIPT_PREPROCESS_RETRY` | `1` | Contrast retry on washed-out frames (a second local read; never calls a model). |
+| `RECEIPT_PREPROCESS_RETRY` | `1` | Contrast retry on washed-out frames (a second local read). |
 
 Host caveat: this machine's `PYTHONPATH` points at another virtualenv — start
 the service through `run_api.sh` / `run_api.bat`, or clear it when calling
@@ -278,3 +270,5 @@ the service through `run_api.sh` / `run_api.bat`, or clear it when calling
   one (`ocr_markdown`) but this API does not expose it.
 - **RapidOCR is the only backend**, by design — the indra/paddle engines live in
   `D:\receipt-ocr-indra`.
+- **No model rungs** — extraction relies only on traditional OCR (RapidOCR),
+  line geometry and arithmetic; there is no LLM or VLM service to reach.

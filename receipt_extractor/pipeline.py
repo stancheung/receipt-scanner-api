@@ -1,6 +1,6 @@
-"""The pipeline: OCR -> document -> heuristics -> (retry) -> (LLM) -> (VLM) -> JSON.
+"""The pipeline: OCR -> document -> heuristics -> (contrast retry) -> JSON.
 
-Escalation ladder (plan sections 13/14), cheapest rung first:
+Traditional-OCR-only ladder, cheapest rung first:
 
                   OCR
                    |
@@ -17,15 +17,12 @@ Escalation ladder (plan sections 13/14), cheapest rung first:
                       +------+------+
                  cleared      still uncertain
                       |             |
-                    result    small LLM (token-id resolver)
-                                    |
-                            +-------+--------+
-                       confident          uncertain
-                            |                |
-                          result         VLM fallback
+                    result       best heuristic candidate
+                                  (marked uncertain, below-gate)
 
-The retry rung is local, deterministic and cheaper than the LLM leg, and unlike
-the token-id resolver it can recover text the first read never produced.
+There is no model rung: extraction relies only on RapidOCR, line geometry and
+arithmetic.  The retry rung is local and deterministic, and unlike a model
+resolver it can recover text the first read never produced.
 
 Everything is instrumented: timings, tokens, candidates, per-field resolver and
 confidence all end up in the result JSON, plus ``attempts`` (which reads ran and
@@ -52,10 +49,8 @@ from .extraction.candidates import (
     semantic_mismatch,
 )
 from .extraction.money import LabelIndex
-from .llm.resolver import LLMResolver
 from .ocr.engine import OCREngineError, get_engine, load_image
 from .ocr.types import OCRResult
-from .vlm.fallback import VLMFallback
 
 
 @dataclass
@@ -70,8 +65,6 @@ class ExtractionResult:
     document: Document | None = None
     ocr: OCRResult | None = None
     analysis: arith.Analysis | None = None
-    llm: dict[str, Any] | None = None
-    vlm: dict[str, Any] | None = None
     config: dict[str, Any] = field(default_factory=dict)
     floor_confidence: float = 0.0
     # which reads ran and which one answered, e.g.
@@ -106,8 +99,6 @@ class ExtractionResult:
                 else []
             )
             payload["arithmetic"] = self.analysis.to_dict() if self.analysis else {}
-            payload["llm"] = self.llm
-            payload["vlm"] = self.vlm
             payload["config"] = self.config
         return payload
 
@@ -131,8 +122,8 @@ class _Attempt:
     ``run()`` builds one of these per OCR pass (plain, then optionally the
     contrast-equalised retry) and keeps the better one.  Keeping each attempt
     self-consistent - tokens, lines, candidates and confidences from the same
-    read - is what lets the LLM prompt, the arithmetic evidence and the archived
-    capture describe one image rather than a blend of two.
+    read - is what lets the arithmetic evidence and the archived capture
+    describe one image rather than a blend of two.
     """
 
     ocr: OCRResult
@@ -153,14 +144,10 @@ class ReceiptPipeline:
         config: PipelineConfig | None = None,
         *,
         engine: Any | None = None,
-        resolver: LLMResolver | None = None,
-        vlm: VLMFallback | None = None,
         vocabulary: dict[str, Any] | None = None,
     ) -> None:
         self.config = config or PipelineConfig.from_env()
         self._engine = engine
-        self._resolver = resolver
-        self._vlm = vlm
         self._vocabulary = vocabulary
 
     # -- lazily built collaborators ----------------------------------------
@@ -192,25 +179,13 @@ class ReceiptPipeline:
         )
 
     @property
-    def resolver(self) -> LLMResolver:
-        if self._resolver is None:
-            self._resolver = LLMResolver(self.config.llm)
-        return self._resolver
-
-    @property
-    def vlm(self) -> VLMFallback:
-        if self._vlm is None:
-            self._vlm = VLMFallback(self.config.vlm)
-        return self._vlm
-
-    @property
     def vocabulary(self) -> dict[str, Any]:
         if self._vocabulary is None:
             self._vocabulary = load_vocabulary(self.config.vocabulary_path)
         return self._vocabulary
 
-    # -- stages (usable standalone: the OCR/document representation is the
-    #    product of milestone 1, the escalation is layered on top) ----------
+    # -- stages (usable standalone: the OCR/document representation and the
+    #    heuristic extraction are the whole pipeline) -----------------------
     def preprocess(self, image_path: str | Path) -> tuple[OCRResult, Document, arith.Analysis, dict[str, float]]:
         timings: dict[str, float] = {}
         started = time.perf_counter()
@@ -344,11 +319,11 @@ class ReceiptPipeline:
         warnings: list[str],
         remaining: Any,
     ) -> tuple[_Attempt, dict[str, Any]]:
-        """Re-read a washed-out frame with CLAHE before spending a model call.
+        """Re-read a washed-out frame with CLAHE.
 
-        The ladder is: heuristics -> contrast retry -> LLM -> VLM.  The retry is
-        local, deterministic and cheaper than the LLM leg, and unlike the token-id
-        resolver it can recover text the first read never produced.
+        The ladder is: heuristics -> contrast retry.  The retry is local,
+        deterministic, and unlike a model rung it can recover text the first
+        read never produced.
 
         Fire only when (a) a gate failed, (b) the engine reports low contrast and
         (c) the budget can afford a second OCR pass - so well-lit receipts pay
@@ -419,9 +394,6 @@ class ReceiptPipeline:
         self,
         image_path: str | Path,
         fields: Iterable[str] | None = None,
-        *,
-        allow_llm: bool = True,
-        allow_vlm: bool = True,
     ) -> ExtractionResult:
         deadline = time.perf_counter() + self.config.time_budget_s
 
@@ -431,7 +403,6 @@ class ReceiptPipeline:
         image_path = Path(image_path)
         requested = tuple(fields) if fields else tuple(self.config.fields)
         specs = default_field_specs(requested)
-        field_kinds = {s.name: s.kind for s in specs}
         result = ExtractionResult(
             image=str(image_path),
             fields={name: None for name in requested},
@@ -447,7 +418,7 @@ class ReceiptPipeline:
         if timings.get("ocr_ms", 0.0) / 1000.0 > self.config.time_budget_s:
             result.warnings.append(
                 f"OCR alone took {timings['ocr_ms'] / 1000.0:.1f} s, over the "
-                f"{self.config.time_budget_s:.0f} s budget - all escalation is skipped"
+                f"{self.config.time_budget_s:.0f} s budget - the contrast retry is skipped"
             )
 
         # -- contrast retry (local; cheaper than the model rungs) ----------
@@ -457,7 +428,7 @@ class ReceiptPipeline:
         result.attempts["contrast_retry"] = retry_info
 
         # the winning read supplies the whole result, so tokens, candidates,
-        # arithmetic evidence, the LLM prompt and the archived capture agree
+        # arithmetic evidence and the archived capture agree
         result.ocr = attempt.ocr
         result.document = attempt.document
         result.analysis = attempt.analysis
@@ -468,7 +439,7 @@ class ReceiptPipeline:
         result.confidence.update(attempt.confidence)
         result.resolver.update(attempt.resolver)
         result.warnings.extend(attempt.warnings)
-        document, analysis, candidates = attempt.document, attempt.analysis, attempt.candidates
+        analysis = attempt.analysis
 
         # -- gate ----------------------------------------------------------
         uncertain = [
@@ -480,93 +451,13 @@ class ReceiptPipeline:
             [result.confidence.get(n, 0.0) for n in requested] or [0.0]
         )
 
-        if uncertain and allow_llm and self.config.llm.enabled:
-            llm_budget = remaining()
-            if llm_budget <= 0.5:
-                result.warnings.append(
-                    f"LLM resolver skipped: {self.config.time_budget_s - llm_budget:.1f} s of the "
-                    f"{self.config.time_budget_s:.0f} s budget already spent"
-                )
-            elif self.resolver.available():
-                resolution = self.resolver.resolve(
-                    document,
-                    uncertain,
-                    candidates={k: candidates.get(k, []) for k in uncertain},
-                    analysis=analysis,
-                    field_kinds=field_kinds,
-                    timeout_s=llm_budget,
-                )
-                result.llm = resolution.to_dict()
-                timings["llm_ms"] = resolution.latency_ms
-                if resolution.ok:
-                    for name in uncertain:
-                        field_resolution = resolution.fields.get(name)
-                        if field_resolution is None or not field_resolution.value:
-                            continue
-                        heuristic_confidence = result.confidence.get(name, 0.0)
-                        if field_resolution.confidence >= heuristic_confidence:
-                            result.fields[name] = field_resolution.value
-                            result.confidence[name] = field_resolution.confidence
-                            result.resolver[name] = "llm"
-                        else:
-                            result.warnings.append(
-                                f"{name}: LLM answer '{field_resolution.value}' "
-                                f"(conf {field_resolution.confidence:.2f}) kept behind heuristic "
-                                f"'{result.fields.get(name)}' (conf {heuristic_confidence:.2f})"
-                            )
-                else:
-                    result.warnings.append(f"LLM resolver failed: {resolution.error}")
-            else:
-                reason = getattr(self.resolver, "disabled_reason", None)
-                result.warnings.append(
-                    f"LLM resolver unavailable at {self.config.llm.base_url}"
-                    + (f" ({reason})" if reason else "")
-                )
-
-        # -- VLM fallback ---------------------------------------------------
-        still_uncertain = [
-            name
-            for name in requested
-            if result.confidence.get(name, 0.0) < self.config.confidence.vlm_trigger
-        ]
-        if still_uncertain and allow_vlm and self.config.vlm.enabled:
-            vlm_budget = remaining()
-            if vlm_budget <= 2.0:
-                result.warnings.append(
-                    f"VLM fallback skipped: {self.config.time_budget_s - vlm_budget:.1f} s of the "
-                    f"{self.config.time_budget_s:.0f} s budget already spent"
-                )
-            elif self.vlm.available():
-                vlm_result = self.vlm.extract(
-                    image_path,
-                    still_uncertain,
-                    timeout_s=vlm_budget,
-                    field_kinds=field_kinds,
-                )
-                result.vlm = vlm_result.to_dict()
-                timings["vlm_ms"] = vlm_result.latency_ms
-                for name, bad in (vlm_result.rejected or {}).items():
-                    result.warnings.append(
-                        f"{name}: VLM answer {bad!r} rejected (not a valid "
-                        f"{field_kinds.get(name, 'value')} value)"
-                    )
-                if vlm_result.ok:
-                    for name in still_uncertain:
-                        value = vlm_result.fields.get(name)
-                        if not value:
-                            continue
-                        confidence, verified = self._score_vlm_value(name, value, document)
-                        vlm_result.verified[name] = verified
-                        if confidence >= result.confidence.get(name, 0.0):
-                            result.fields[name] = value
-                            result.confidence[name] = confidence
-                            result.resolver[name] = "vlm"
-                else:
-                    result.warnings.append(f"VLM fallback failed: {vlm_result.error}")
-            else:
-                result.warnings.append(
-                    f"VLM fallback unavailable at {self.config.vlm.base_url}"
-                )
+        if uncertain:
+            # No model rungs: a below-gate field is reported as-is, together
+            # with its per-field warnings - the caller reads the confidence
+            # against the gate to decide whether to trust it.
+            result.warnings.append(
+                "uncertain fields (below gate): " + ", ".join(uncertain)
+            )
 
         self._validate(result, specs, analysis)
         result.timings["total_ms"] = sum(
@@ -594,25 +485,6 @@ class ReceiptPipeline:
                     f"subtotal '{subtotal.value}' supported by arithmetic: {'; '.join(reasons)}"
                 )
         return warnings
-
-    def _score_vlm_value(self, field: str, value: str, document: Document) -> tuple[float, bool]:
-        """Score a VLM answer and say whether it is verifiable in the OCR text."""
-        from .document.normalize import money_to_str, normalize_text, parse_money
-
-        text = normalize_text(value)
-        if field == "shop_name":
-            for token in document.tokens:
-                if text and text in normalize_text(token.text):
-                    return 0.75, True
-            return 0.55, False
-        parsed = parse_money(text)
-        if parsed is None:
-            return 0.3, False
-        canonical = money_to_str(parsed)
-        for token in document.money_tokens():
-            if token.value_text == canonical:
-                return 0.8, True
-        return 0.55, False
 
     def _validate(
         self,

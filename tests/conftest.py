@@ -18,8 +18,8 @@ from receipt_extractor.ocr.types import OCRResult, OCRToken  # noqa: E402
 class FakeEngine:
     """An OCR engine that returns a fixed token list.
 
-    Lets the whole pipeline (document -> heuristics -> escalation) be exercised
-    deterministically, without PaddleOCR or any model in the loop.
+    Lets the whole pipeline (document -> heuristics -> contrast retry) be
+    exercised deterministically, without RapidOCR or any network in the loop.
     """
 
     name = "fake"

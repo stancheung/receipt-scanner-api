@@ -9,7 +9,8 @@ branch) with exactly one OCR backend kept: **RapidOCR on ONNX Runtime**
 (CPU-only, models bundled in the wheel).  The indra/paddle engines, the web
 UI, the webcam outliner and the capture log stay behind in that repo; the
 extraction ladder itself (document/lines, heuristics, arithmetic, contrast
-retry, LLM resolver, VLM fallback) is the same tested code.
+retry) is the same tested code, with the LLM resolver and VLM fallback rungs
+removed - extraction relies only on traditional OCR.
 
 ## Run it
 
@@ -92,18 +93,15 @@ and not concurrent-safe.  Uploads are capped at 20 MB.
 
 Everything tunable lives in `receipt_extractor/config.py` behind
 `RECEIPT_*` environment variables; copy `examples/env.sample` to `.env` for
-session defaults (real shell variables win).  The shipped `.env` keeps the
-**model rungs off** - the LLM resolver endpoint (`fedora:8731`) was
-unreachable when this repo was created, and the heuristic+arithmetic rungs
-answer alone in well under a second.  Set `RECEIPT_LLM_ENABLED=1` (and a live
-`RECEIPT_LLM_BASE_URL`) or `RECEIPT_VLM_ENABLED=1` to put the escalation
-ladder's remote rungs back into rotation.
+session defaults (real shell variables win).  Extraction is purely
+traditional - RapidOCR, line geometry and arithmetic, no model service -
+which keeps every answer local, deterministic and fast.
 
 Measured on the reference host (i7-9750H, CPU-only): ~0.75 s per synthetic
 receipt, ~1.7 s for a full-size phone photo (OCR-bound; the engine is warmed
 at startup, so no request pays the model load).  The 24-image synthetic corpus
 answers `shop_name` 100 % exact and `subtotal` 70.8 % exact with 100 % gate
-precision (`--eval tests/receipts --no-llm`, 2026-11-18 - identical to the
+precision (`--eval tests/receipts`, 2026-11-18 - identical to the
 same code in the indra repo).
 
 ## Tests
@@ -112,13 +110,13 @@ same code in the indra repo).
 env -u PYTHONPATH uv run pytest tests -q
 ```
 
-Fully offline: fake engines and protocol doubles, never a model (same suite
-as the indra repo minus the web/UI/outline/indra-specific files, plus
-`tests/test_api.py` for this service's HTTP surface).  The corpus under
-`tests/receipts/` is the 24-image synthetic set, for `--eval` and calibration:
+Fully offline: fake engines, never a model (same suite as the indra repo
+minus the web/UI/outline/indra-specific files, plus `tests/test_api.py` for
+this service's HTTP surface).  The corpus under `tests/receipts/` is the
+24-image synthetic set, for `--eval` and calibration:
 
 ```bash
-env -u PYTHONPATH uv run python -m receipt_extractor.main --eval tests/receipts --no-llm --report results/evaluation.json
+env -u PYTHONPATH uv run python -m receipt_extractor.main --eval tests/receipts --report results/evaluation.json
 ```
 
 ## Adding a field

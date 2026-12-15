@@ -1,9 +1,9 @@
 """CLI entry point.
 
-Milestone-1 usage (OCR + heuristics, no model calls in the loop):
+Usage (traditional OCR + heuristics, no model calls in the loop):
 
     PYTHONPATH= .venv/Scripts/python.exe -m receipt_extractor.main image.png --ocr-only
-    PYTHONPATH= .venv/Scripts/python.exe -m receipt_extractor.main image.png --no-llm --no-vlm
+    PYTHONPATH= .venv/Scripts/python.exe -m receipt_extractor.main image.png
 
 Full pipeline:
 
@@ -32,15 +32,13 @@ BAR = "=" * 78
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="receipt_extractor",
-        description="Receipt image -> {shop_name, subtotal} via OCR + heuristics + small LLM.",
+        description="Receipt image -> {shop_name, subtotal} via traditional OCR (RapidOCR) + heuristics.",
     )
     parser.add_argument("image", nargs="?", help="receipt image path")
     parser.add_argument("--fields", "-f", nargs="+", default=["shop_name", "subtotal"],
                         help="fields to extract (default: shop_name subtotal)")
     parser.add_argument("--out", "-o", help="write the verbose result JSON here")
     parser.add_argument("--results-dir", help="directory for per-image result JSON")
-    parser.add_argument("--no-llm", action="store_true", help="disable the small-LLM resolver")
-    parser.add_argument("--no-vlm", action="store_true", help="disable the VLM fallback")
     parser.add_argument("--ocr-only", action="store_true",
                         help="stop after OCR + document construction (milestone 1 view)")
     parser.add_argument("--json", action="store_true", help="print the result JSON to stdout")
@@ -87,7 +85,7 @@ def _print_summary(result) -> None:
     for name, value in result.fields.items():
         print(f"{name:<11}: {value!r}  (confidence {result.confidence.get(name, 0.0):.2f}, "
               f"resolver {result.resolver.get(name, '?')})")
-    print(f"timings ms : " + ", ".join(f"{k}={v:.1f}" for k, v in result.timings.items()))
+    print("timings ms : " + ", ".join(f"{k}={v:.1f}" for k, v in result.timings.items()))
     for name, items in result.candidates.items():
         top = items[:3]
         rendered = ", ".join(f"{c['value']!r}@{c['confidence']:.2f}[{c['method']}]" for c in top)
@@ -111,8 +109,6 @@ def main(argv: list[str] | None = None) -> int:
             args.eval,
             config=config,
             fields=tuple(args.fields),
-            allow_llm=not args.no_llm,
-            allow_vlm=not args.no_vlm,
             limit=args.limit,
             match=args.match,
         )
@@ -152,8 +148,6 @@ def main(argv: list[str] | None = None) -> int:
     result = pipeline.run(
         image,
         fields=args.fields,
-        allow_llm=not args.no_llm,
-        allow_vlm=not args.no_vlm,
     )
 
     if args.json:

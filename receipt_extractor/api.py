@@ -20,11 +20,10 @@ separated subset of the service's fields (a multipart form field or a query
 parameter).  Extraction runs are serialised with a non-blocking lock
 (HTTP 409 while busy): the OCR engine is CPU-bound and not concurrent-safe.
 
-The escalation ladder (contrast retry -> LLM resolver -> VLM fallback) is part
-of the shared pipeline and stays available through the usual env switches.
-This service's ``.env`` ships with the model rungs off, so a response is fast,
-deterministic and needs no other service; flip ``RECEIPT_LLM_ENABLED`` /
-``RECEIPT_VLM_ENABLED`` to add them back.
+Extraction is purely traditional: RapidOCR reads the image, lines and
+geometry are rebuilt, and heuristics + arithmetic pick the fields.  No LLM,
+no VLM, no other service - a response is fast, deterministic and fully
+offline.
 
 The engine is preloaded and warmed on a generated page at startup, so the
 first real request does not pay the model load.
@@ -86,8 +85,7 @@ class FieldValue(BaseModel):
     resolver: str = Field(
         ...,
         description="Which rung produced the answer: `heuristic` (OCR + arithmetic, "
-        "no model), `llm` (resolver picked a token id), `vlm` (vision fallback, "
-        "only if the answer was found in the OCR text), or `unresolved` (no candidate).",
+        "no model) or `unresolved` (no candidate).",
         examples=["heuristic"],
     )
 
@@ -105,13 +103,12 @@ class ExtractResponse(BaseModel):
     warnings: list[str] = Field(
         default_factory=list,
         description="Human-readable notes from the pipeline: arithmetic support or its "
-        "absence, label mismatches, skipped escalation rungs, rejected values.",
+        "absence, label mismatches, uncertain fields.",
     )
     timings_ms: dict[str, float] = Field(
         default_factory=dict,
         description="Per-stage wall time (image_load_ms, ocr_ms, line_grouping_ms, "
-        "markdown_ms, arithmetic_ms, candidate_extraction_ms, total_ms, plus llm_ms / "
-        "vlm_ms when those rungs ran).",
+        "markdown_ms, arithmetic_ms, candidate_extraction_ms, total_ms).",
     )
     engine: str = Field(..., description="OCR backend that read the image.", examples=["rapidocr_onnx"])
 
@@ -124,8 +121,6 @@ class HealthResponse(BaseModel):
         description="True once the OCR engine has been loaded and exercised. The "
         "server warms itself at startup, so this is normally true.",
     )
-    llm_enabled: bool = Field(..., description="Is the LLM resolver rung in rotation?")
-    vlm_enabled: bool = Field(..., description="Is the VLM fallback rung in rotation?")
 
 
 class ErrorResponse(BaseModel):
@@ -331,8 +326,6 @@ def create_app(pipeline: ReceiptPipeline | None = None) -> FastAPI:
             "status": "ok",
             "engine": shared.config.ocr.engine,
             "warm": state["warm"],
-            "llm_enabled": shared.config.llm.enabled,
-            "vlm_enabled": shared.config.vlm.enabled,
         }
 
     @app.post("/extract", response_model=ExtractResponse)

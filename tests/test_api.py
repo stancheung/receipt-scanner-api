@@ -1,8 +1,8 @@
 """Offline tests for the HTTP API surface (fake engine, no models, no network).
 
 Drives ``create_app()`` exactly like the server does, but with the pipeline's
-engine/resolver/VLM doubles injected, so every endpoint behaviour - upload
-shapes, field selection, error paths - is verified without RapidOCR.
+fake engine injected, so every endpoint behaviour - upload shapes, field
+selection, error paths - is verified without RapidOCR.
 """
 
 from __future__ import annotations
@@ -20,10 +20,7 @@ from receipt_extractor.pipeline import ReceiptPipeline
 
 
 def _config() -> PipelineConfig:
-    cfg = PipelineConfig()
-    cfg.llm.enabled = False
-    cfg.vlm.enabled = False
-    return cfg
+    return PipelineConfig()
 
 
 @pytest.fixture()
@@ -42,8 +39,6 @@ def test_health_reports_the_configuration(client):
     payload = client.get("/health").json()
     assert payload["status"] == "ok"
     assert payload["engine"] == "rapidocr_onnx"
-    assert payload["llm_enabled"] is False
-    assert payload["vlm_enabled"] is False
 
 
 def test_multipart_upload_returns_every_field(client):

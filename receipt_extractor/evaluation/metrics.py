@@ -1,13 +1,11 @@
 """Corpus evaluation.
 
-Measures more than accuracy - latency, and above all *how often the expensive
-stages are avoided*:
+Measures more than accuracy - latency, and above all *how often the gates
+are cleared on the first heuristic read*:
 
-  * heuristic top-1 accuracy (heuristics alone)
-  * final accuracy (heuristics + LLM + VLM)
-  * heuristic hit rate    -> percentage of receipts solved without the LLM
-  * LLM correction rate   -> did the resolver actually help?
-  * VLM fallback rate     -> is the expensive path needed at all?
+  * heuristic top-1 accuracy (OCR + arithmetic, no model)
+  * final accuracy (the served answer, same heuristic rung)
+  * gate coverage / precision -> how trustworthy a confident answer is
 """
 
 from __future__ import annotations
@@ -166,8 +164,6 @@ def evaluate_corpus(
     *,
     config: PipelineConfig | None = None,
     fields: Iterable[str] = ("shop_name", "subtotal"),
-    allow_llm: bool = True,
-    allow_vlm: bool = True,
     limit: int | None = None,
     match: str | None = None,
 ) -> CorpusReport:
@@ -184,7 +180,7 @@ def evaluate_corpus(
     for item in items:
         try:
             result: ExtractionResult = pipeline.run(
-                item.image_path, fields=fields, allow_llm=allow_llm, allow_vlm=allow_vlm
+                item.image_path, fields=fields
             )
         except Exception as exc:  # keep the report complete
             outcomes.append(
@@ -244,11 +240,7 @@ def evaluate_corpus(
         images=outcomes,
         metrics=metrics,
         config={
-            "llm_enabled": allow_llm and config.llm.enabled,
-            "vlm_enabled": allow_vlm and config.vlm.enabled,
-            "llm_model": config.llm.model if allow_llm else None,
             "accept_threshold": config.confidence.accept,
-            "vlm_threshold": config.confidence.vlm_trigger,
         },
     )
 
@@ -257,7 +249,7 @@ def _at_gate(outcome: "ImageOutcome", field: str, config: PipelineConfig, heuris
     """Was this field above its acceptance gate?
 
     ``heuristic=True`` asks about the raw heuristic top-1 answer (what the
-    pipeline would have said with no model available at all).
+    pipeline would have said on the first read).
     """
     source = outcome.heuristic_confidence if heuristic else outcome.confidence
     return source.get(field, 0.0) >= config.confidence.gate_for(field)
@@ -272,20 +264,16 @@ def summarize(
     if not total:
         return {"images": 0}
 
-    solved_paths = {"heuristic": 0, "llm": 0, "vlm": 0, "unresolved": 0}
+    solved_paths = {"heuristic": 0, "unresolved": 0}
     for outcome in outcomes:
         resolvers = [outcome.resolvers.get(f, "heuristic") for f in fields]
         if all(r == "heuristic" for r in resolvers):
             solved_paths["heuristic"] += 1
-        elif any(r == "vlm" for r in resolvers):
-            solved_paths["vlm"] += 1
-        elif any(r == "llm" for r in resolvers):
-            solved_paths["llm"] += 1
         else:
             solved_paths["unresolved"] += 1
 
-    # The plan's headline question: how often can the pipeline answer without
-    # any model, and how good are those answers?
+    # The plan's headline question: how often can the pipeline answer on
+    # its own, and how good are those answers?
     gate_answered = [
         o for o in outcomes
         if all(o.confidence.get(f, 0.0) >= config.confidence.gate_for(f) for f in fields)
@@ -319,18 +307,10 @@ def summarize(
             round(len(gate_correct) / len(gate_answered), 4) if gate_answered else None
         ),
         "heuristic_only_rate": round(solved_paths["heuristic"] / total, 4),
-        "llm_invocation_rate": round(
-            sum(1 for o in outcomes if any(r == "llm" for r in o.resolvers.values())) / total, 4
-        ),
-        "vlm_fallback_rate": round(
-            sum(1 for o in outcomes if any(r == "vlm" for r in o.resolvers.values())) / total, 4
-        ),
         "fields": {},
         "latency_ms": {
             "ocr_mean": _mean(o.timings.get("ocr_ms") for o in outcomes),
             "heuristics_mean": _mean(o.timings.get("candidate_extraction_ms") for o in outcomes),
-            "llm_mean": _mean(o.timings.get("llm_ms") for o in outcomes if o.timings.get("llm_ms")),
-            "vlm_mean": _mean(o.timings.get("vlm_ms") for o in outcomes if o.timings.get("vlm_ms")),
             "total_mean": _mean(o.timings.get("total_ms") for o in outcomes),
             "total_max": round(max((o.timings.get("total_ms", 0.0) for o in outcomes), default=0.0), 1),
         },
@@ -340,13 +320,6 @@ def summarize(
         exact = sum(1 for o in outcomes if o.exact.get(name))
         loose = sum(1 for o in outcomes if o.loose.get(name))
         heuristic = sum(1 for o in outcomes if o.heuristic_exact.get(name))
-        resolved_by_llm = [o for o in outcomes if o.resolvers.get(name) == "llm"]
-        corrections = sum(
-            1 for o in resolved_by_llm if not o.heuristic_exact.get(name) and o.exact.get(name)
-        )
-        regressions = sum(
-            1 for o in resolved_by_llm if o.heuristic_exact.get(name) and not o.exact.get(name)
-        )
         gate = config.confidence.gate_for(name)
         at_gate = [o for o in outcomes if o.heuristic_confidence.get(name, 0.0) >= gate]
         metrics["fields"][name] = {
@@ -359,9 +332,6 @@ def summarize(
             "exact_accuracy": round(exact / total, 4),
             "loose_accuracy": round(loose / total, 4),
             "heuristic_top1_accuracy": round(heuristic / total, 4),
-            "llm_resolved": len(resolved_by_llm),
-            "llm_corrections": corrections,
-            "llm_regressions": regressions,
             "mean_confidence": _mean(o.confidence.get(name, 0.0) for o in outcomes),
             "mean_confidence_correct": _mean(
                 o.confidence.get(name, 0.0) for o in outcomes if o.exact.get(name)
@@ -382,9 +352,8 @@ def format_report(report: CorpusReport) -> str:
     lines.append(f"images              : {metrics.get('images', 0)}  (errors: {metrics.get('errors', 0)})")
     solve = metrics.get("solve_path", {})
     lines.append(
-        "solve path          : heuristic {heuristic} | llm {llm} | vlm {vlm} | unresolved {unresolved}".format(
-            heuristic=solve.get("heuristic", 0), llm=solve.get("llm", 0),
-            vlm=solve.get("vlm", 0), unresolved=solve.get("unresolved", 0),
+        "solve path          : heuristic {heuristic} | unresolved {unresolved}".format(
+            heuristic=solve.get("heuristic", 0), unresolved=solve.get("unresolved", 0),
         )
     )
     lines.append(
@@ -400,13 +369,11 @@ def format_report(report: CorpusReport) -> str:
         else f"heuristic-sufficient: {sufficient_rate}"
     )
     lines.append(f"heuristic-only rate : {metrics.get('heuristic_only_rate', 0):.1%}  "
-                 f"(receipts needing no LLM)")
-    lines.append(f"LLM invocation rate : {metrics.get('llm_invocation_rate', 0):.1%}")
-    lines.append(f"VLM fallback rate   : {metrics.get('vlm_fallback_rate', 0):.1%}")
+                 f"(receipts answered at the gate)")
     latency = metrics.get("latency_ms", {})
     lines.append("-" * 78)
     lines.append("latency (ms)")
-    for key in ("ocr_mean", "heuristics_mean", "llm_mean", "vlm_mean", "total_mean", "total_max"):
+    for key in ("ocr_mean", "heuristics_mean", "total_mean", "total_max"):
         value = latency.get(key)
         if value is not None:
             lines.append(f"  {key:<16}: {value}")
@@ -420,8 +387,6 @@ def format_report(report: CorpusReport) -> str:
             f"gate {field_metrics['gate']:.2f} covers "
             f"{field_metrics['heuristic_gate_coverage']:.1%} at "
             f"{field_metrics['heuristic_gate_precision']:.1%} precision | "
-            f"llm resolved {field_metrics['llm_resolved']} "
-            f"(corrections {field_metrics['llm_corrections']}, regressions {field_metrics['llm_regressions']}) | "
             f"conf correct {field_metrics['mean_confidence_correct']} vs wrong "
             f"{field_metrics['mean_confidence_wrong']}"
         )
