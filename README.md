@@ -4,12 +4,23 @@ The receipt-extraction pipeline as a **standalone HTTP service**: POST an
 image, get `shop_name` / `subtotal` / `total` back.  No web UI, no capture
 log, no camera - just the API.
 
-Extracted from `D:\receipt-ocr-indra` (commit `83c0ea6`, the `camera-tracking`
-branch) with exactly one OCR backend kept: **RapidOCR on ONNX Runtime**
-(CPU-only, models bundled in the wheel).  The indra/paddle engines, the web
-UI, the webcam outliner and the capture log stay behind in that repo; the
-extraction ladder itself (document/lines, heuristics, arithmetic, contrast
-retry, LLM resolver, VLM fallback) is the same tested code.
+This branch (`main`) keeps exactly one OCR backend: **RapidOCR on ONNX
+Runtime** (CPU-only, models bundled in the wheel).  The extraction ladder is
+document/lines, heuristics, arithmetic, a local contrast retry, an optional
+LLM resolver, and an optional VLM fallback.
+
+The sibling branch `remove-vlm-llm` drops the LLM and VLM rungs and answers
+from traditional OCR only.  Clone this repository from:
+
+```bash
+git clone http://192.168.1.102:3000/stancheung/receipt-ocr-api.git
+cd receipt-ocr-api
+```
+
+## Requirements
+
+* Python 3.12 or newer
+* [uv](https://docs.astral.sh/uv/)
 
 ## Run it
 
@@ -20,18 +31,23 @@ uv sync                       # creates/aligns .venv from uv.lock
 ./run_api.sh --port 9000
 ```
 
-(`run_api.bat` is the Windows equivalent; both launch through
-`uv run --no-sync`, so starting the server never mutates the environment -
-`uv sync` is the only step that touches it.  Direct equivalent:
-`uv run python -m receipt_extractor.api`.)  Port **8020** so it can run
-beside `receipt-ocr-rapid` (8000) and `receipt-ocr-indra` (8010).  The engine
-is preloaded and warmed at startup; the first request does not pay the model
-load.  There is no authentication - the network is the access control, same
-as the sibling services.
+On Windows use `run_api.bat` with the same flags.  Both wrappers launch
+through `uv run --no-sync`, so starting the server never mutates the
+environment - `uv sync` is the only step that touches it.  Direct equivalent:
 
-One host caveat: this machine's `PYTHONPATH` points at another virtualenv,
-and it would poison this venv's imports - the wrappers clear it; when calling
-`uv run` directly, clear it too (`env -u PYTHONPATH uv run ...`).
+```bash
+uv run python -m receipt_extractor.api
+```
+
+Port **8020** so it can run beside sibling receipt services on 8000 and
+8010.  The engine is preloaded and warmed at startup; the first request does
+not pay the model load.  There is no authentication - the network is the
+access control.
+
+If `PYTHONPATH` is set in the shell, it can override this project's
+virtualenv.  The wrappers clear it; when calling `uv run` directly, clear it
+too (`env -u PYTHONPATH uv run ...` on Unix, `$env:PYTHONPATH = $null` in
+PowerShell).
 
 ## Endpoints
 
@@ -41,7 +57,7 @@ every status code, client examples).  Interactive docs: `/docs`, `/redoc`,
 
 | | |
 |---|---|
-| `GET /health` | liveness + configuration summary |
+| `GET /health` | liveness + configuration summary (`llm_enabled`, `vlm_enabled`) |
 | `POST /extract` | an image -> `{fields, warnings, timings_ms}` |
 
 `POST /extract` accepts **either**:
@@ -81,44 +97,45 @@ Response:
 
 Every field always carries the pipeline's best candidate **and** its
 confidence; the gates (`shop_name` 0.70, money fields 0.55) are the contract
-for trusting it - exactly as in the parent repo.  A below-gate answer (e.g.
-`subtotal "164.12"` at `0.105`, with a warning) is the pipeline saying
-*uncertain*: read the confidence, not just the value.  A field with no
-candidate at all is `"value": null, "resolver": "unresolved"`.  Extractions
-are serialised (HTTP 409 while one is running): the OCR engine is CPU-bound
-and not concurrent-safe.  Uploads are capped at 20 MB.
+for trusting it.  A below-gate answer (e.g. `subtotal "164.12"` at `0.105`,
+with a warning) is the pipeline saying *uncertain*: read the confidence, not
+just the value.  A field with no candidate at all is
+`"value": null, "resolver": "unresolved"`.  When the model rungs are enabled,
+a recovered field may report `resolver` as `llm` or `vlm`.  Extractions are
+serialised (HTTP 409 while one is running): the OCR engine is CPU-bound and
+not concurrent-safe.  Uploads are capped at 20 MB.
 
 ## Configuration
 
 Everything tunable lives in `receipt_extractor/config.py` behind
-`RECEIPT_*` environment variables; copy `examples/env.sample` to `.env` for
-session defaults (real shell variables win).  The shipped `.env` keeps the
-**model rungs off** - the LLM resolver endpoint (`fedora:8731`) was
-unreachable when this repo was created, and the heuristic+arithmetic rungs
-answer alone in well under a second.  Set `RECEIPT_LLM_ENABLED=1` (and a live
-`RECEIPT_LLM_BASE_URL`) or `RECEIPT_VLM_ENABLED=1` to put the escalation
-ladder's remote rungs back into rotation.
+`RECEIPT_*` environment variables.  Copy `examples/env.sample` to `.env` for
+session defaults (real shell variables win).  `.env` is gitignored.
+
+Built-in defaults enable the LLM resolver (`RECEIPT_LLM_BASE_URL` defaults to
+`http://fedora:8731/v1`) and the VLM fallback (`RECEIPT_VLM_BASE_URL`
+defaults to `http://127.0.0.1:8900`).  To keep extraction on the local
+heuristic+arithmetic path, set `RECEIPT_LLM_ENABLED=0` and
+`RECEIPT_VLM_ENABLED=0` in `.env`.  `/health` reports whether each rung is
+in rotation.
 
 Measured on the reference host (i7-9750H, CPU-only): ~0.75 s per synthetic
 receipt, ~1.7 s for a full-size phone photo (OCR-bound; the engine is warmed
 at startup, so no request pays the model load).  The 24-image synthetic corpus
 answers `shop_name` 100 % exact and `subtotal` 70.8 % exact with 100 % gate
-precision (`--eval tests/receipts --no-llm`, 2026-11-18 - identical to the
-same code in the indra repo).
+precision (`--eval tests/receipts --no-llm --no-vlm`, 2026-11-18).
 
 ## Tests
 
 ```bash
-env -u PYTHONPATH uv run pytest tests -q
+uv run pytest tests -q
 ```
 
-Fully offline: fake engines and protocol doubles, never a model (same suite
-as the indra repo minus the web/UI/outline/indra-specific files, plus
-`tests/test_api.py` for this service's HTTP surface).  The corpus under
+Fully offline: fake engines and protocol doubles, never a model.
+`tests/test_api.py` covers this service's HTTP surface.  The corpus under
 `tests/receipts/` is the 24-image synthetic set, for `--eval` and calibration:
 
 ```bash
-env -u PYTHONPATH uv run python -m receipt_extractor.main --eval tests/receipts --no-llm --report results/evaluation.json
+uv run python -m receipt_extractor.main --eval tests/receipts --no-llm --no-vlm --report results/evaluation.json
 ```
 
 ## Adding a field
